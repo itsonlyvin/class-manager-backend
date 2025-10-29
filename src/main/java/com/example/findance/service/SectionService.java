@@ -67,4 +67,32 @@ public interface SectionService {
                                                              LocalTime timeFrom,
                                                              LocalTime timeTo,
                                                              List<String> studentNames);
+
+
+    ResponseEntity<Object> getSectionsByTeacherName(String teacherName);
+    ResponseEntity<Object> getSectionsByCourseName(String courseName);
+
+
+    ResponseEntity<String> addStudentToSection(String teacherName,
+                                               String courseName,
+                                               LocalDate date,
+                                               LocalTime timeFrom,
+                                               LocalTime timeTo,
+                                               String studentName);
+
+    ResponseEntity<String> addMultipleStudentsToSection(String teacherName,
+                                                        String courseName,
+                                                        LocalDate date,
+                                                        LocalTime timeFrom,
+                                                        LocalTime timeTo,
+                                                        List<String> studentNames);
+
+    ResponseEntity<String> markAllPresent(
+            String teacherName,
+            String courseName,
+            LocalDate date,
+            LocalTime timeFrom,
+            LocalTime timeTo
+    );
+
 }

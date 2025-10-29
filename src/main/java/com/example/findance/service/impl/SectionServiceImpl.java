@@ -472,5 +472,206 @@ public class SectionServiceImpl implements SectionService {
     }
 
 
+    @Override
+    public ResponseEntity<Object> getSectionsByTeacherName(String teacherName) {
+        try {
+            if (teacherName == null || teacherName.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body("Teacher name cannot be empty.");
+            }
+
+            String normalizedName = teacherName.trim().toLowerCase();
+            List<Section> sections = sectionRepository.findByTeacherNameIgnoreCase(normalizedName);
+
+            if (sections.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body("No sections found for teacher: " + teacherName);
+            }
+
+            return ResponseEntity.ok(sections);
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error fetching sections by teacher name: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public ResponseEntity<Object> getSectionsByCourseName(String courseName) {
+        try {
+            if (courseName == null || courseName.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body("Course name cannot be empty.");
+            }
+
+            String normalizedCourse = courseName.trim().toLowerCase();
+            List<Section> sections = sectionRepository.findByCourseNameIgnoreCase(normalizedCourse);
+
+            if (sections.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body("No sections found for course: " + courseName);
+            }
+
+            return ResponseEntity.ok(sections);
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error fetching sections by course name: " + e.getMessage());
+        }
+    }
+
+    // ---------- Add a single student to a section ----------
+    @Override
+    public ResponseEntity<String> addStudentToSection(String teacherName,
+                                                      String courseName,
+                                                      LocalDate date,
+                                                      LocalTime timeFrom,
+                                                      LocalTime timeTo,
+                                                      String studentName) {
+        try {
+            if (teacherName == null || courseName == null || date == null || timeFrom == null || timeTo == null || studentName == null) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("All section identifying fields and studentName are required.");
+            }
+
+            String t = teacherName.toLowerCase(Locale.ROOT).trim();
+            String c = courseName.toLowerCase(Locale.ROOT).trim();
+            String s = studentName.toLowerCase(Locale.ROOT).trim();
+
+            SectionKey key = new SectionKey(t, c, date, timeFrom, timeTo);
+            var sectionOpt = sectionRepository.findById(key);
+            if (sectionOpt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Section not found.");
+            }
+
+            var studentOpt = studentRepository.findById(s);
+            if (studentOpt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Student not found.");
+            }
+
+            Student student = studentOpt.get();
+            Optional<Attendance> existing = attendanceRepository.findBySectionKeyAndStudent(key, student);
+            if (existing.isPresent()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body("Student already exists in this section.");
+            }
+
+            Attendance attendance = new Attendance();
+            attendance.setSectionKey(key);
+            attendance.setStudent(student);
+            attendance.setPresent(false); // default
+            attendanceRepository.save(attendance);
+
+            return ResponseEntity.status(HttpStatus.CREATED).body("Student added successfully to section.");
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error adding student to section: " + e.getMessage());
+        }
+    }
+
+    // ---------- Add multiple students to a section ----------
+    @Override
+    public ResponseEntity<String> addMultipleStudentsToSection(String teacherName,
+                                                               String courseName,
+                                                               LocalDate date,
+                                                               LocalTime timeFrom,
+                                                               LocalTime timeTo,
+                                                               List<String> studentNames) {
+        try {
+            if (teacherName == null || courseName == null || date == null || timeFrom == null || timeTo == null || studentNames == null) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body("All section identifying fields and studentNames list are required.");
+            }
+
+            String t = teacherName.toLowerCase(Locale.ROOT).trim();
+            String c = courseName.toLowerCase(Locale.ROOT).trim();
+
+            SectionKey key = new SectionKey(t, c, date, timeFrom, timeTo);
+            var sectionOpt = sectionRepository.findById(key);
+            if (sectionOpt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Section not found.");
+            }
+
+            int addedCount = 0;
+            List<String> skipped = new ArrayList<>();
+
+            for (String sNameRaw : studentNames) {
+                if (sNameRaw == null) continue;
+                String s = sNameRaw.toLowerCase(Locale.ROOT).trim();
+                var studentOpt = studentRepository.findById(s);
+                if (studentOpt.isEmpty()) {
+                    skipped.add("Student not found: " + sNameRaw);
+                    continue;
+                }
+
+                Student student = studentOpt.get();
+                Optional<Attendance> existing = attendanceRepository.findBySectionKeyAndStudent(key, student);
+                if (existing.isPresent()) {
+                    skipped.add("Already exists: " + sNameRaw);
+                    continue;
+                }
+
+                Attendance att = new Attendance();
+                att.setSectionKey(key);
+                att.setStudent(student);
+                att.setPresent(false);
+                attendanceRepository.save(att);
+                addedCount++;
+            }
+
+            String message = "Added " + addedCount + " student(s) successfully.";
+            if (!skipped.isEmpty()) {
+                message += " Skipped: " + String.join(", ", skipped);
+            }
+
+            return ResponseEntity.ok(message);
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error adding multiple students to section: " + e.getMessage());
+        }
+    }
+
+
+    @Override
+    public ResponseEntity<String> markAllPresent(String teacherName,
+                                                 String courseName,
+                                                 LocalDate date,
+                                                 LocalTime timeFrom,
+                                                 LocalTime timeTo) {
+        try {
+            if (teacherName == null || courseName == null || date == null || timeFrom == null || timeTo == null) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body("All section identifying fields are required.");
+            }
+
+            String t = teacherName.toLowerCase(Locale.ROOT).trim();
+            String c = courseName.toLowerCase(Locale.ROOT).trim();
+
+            SectionKey key = new SectionKey(t, c, date, timeFrom, timeTo);
+            var sectionOpt = sectionRepository.findById(key);
+            if (sectionOpt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body("Section not found.");
+            }
+
+            List<Attendance> attendances = attendanceRepository.findBySectionKey(key);
+            if (attendances.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body("No students found in this section.");
+            }
+
+            // mark all as present
+            for (Attendance att : attendances) {
+                att.setPresent(true);
+            }
+            attendanceRepository.saveAll(attendances);
+
+            return ResponseEntity.ok("All students marked present successfully.");
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error marking all present: " + e.getMessage());
+        }
+    }
+
 
 }

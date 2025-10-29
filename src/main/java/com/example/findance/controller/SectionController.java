@@ -3,6 +3,7 @@ package com.example.findance.controller;
 import com.example.findance.service.SectionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -167,4 +168,84 @@ public class SectionController {
 
         return sectionService.deleteMultipleStudentsFromSection(teacherName, courseName, date, timeFrom, timeTo, studentNames);
     }
+
+
+    // -------------------- FILTER BY TEACHER --------------------
+    @GetMapping("/by-teacher")
+    public ResponseEntity<Object> getSectionsByTeacherName(@RequestParam String teacherName) {
+        return sectionService.getSectionsByTeacherName(teacherName);
+    }
+
+    // -------------------- FILTER BY COURSE --------------------
+    @GetMapping("/by-course")
+    public ResponseEntity<Object> getSectionsByCourseName(@RequestParam String courseName) {
+        return sectionService.getSectionsByCourseName(courseName);
+    }
+
+    /**
+     * Add a single student to a section.
+     * Example body:
+     * {
+     *   "teacherName": "John",
+     *   "courseName": "Maths",
+     *   "date": "2025-10-29",
+     *   "timeFrom": "09:00",
+     *   "timeTo": "10:00",
+     *   "studentName": "rahul"
+     * }
+     */
+    @PostMapping("/add-student")
+    public ResponseEntity<String> addStudentToSection(@RequestBody Map<String, Object> body) {
+        String teacherName = (String) body.get("teacherName");
+        String courseName = (String) body.get("courseName");
+        LocalDate date = LocalDate.parse((String) body.get("date"));
+        LocalTime timeFrom = LocalTime.parse((String) body.get("timeFrom"));
+        LocalTime timeTo = LocalTime.parse((String) body.get("timeTo"));
+        String studentName = (String) body.get("studentName");
+
+        return sectionService.addStudentToSection(teacherName, courseName, date, timeFrom, timeTo, studentName);
+    }
+
+    /**
+     * Add multiple students to a section.
+     * Example body:
+     * {
+     *   "teacherName": "John",
+     *   "courseName": "Maths",
+     *   "date": "2025-10-29",
+     *   "timeFrom": "09:00",
+     *   "timeTo": "10:00",
+     *   "studentNames": ["rahul", "vishnu", "deepak"]
+     * }
+     */
+    @PostMapping("/add-multiple-students")
+    public ResponseEntity<String> addMultipleStudentsToSection(@RequestBody Map<String, Object> body) {
+        String teacherName = (String) body.get("teacherName");
+        String courseName = (String) body.get("courseName");
+        LocalDate date = LocalDate.parse((String) body.get("date"));
+        LocalTime timeFrom = LocalTime.parse((String) body.get("timeFrom"));
+        LocalTime timeTo = LocalTime.parse((String) body.get("timeTo"));
+        List<String> studentNames = (List<String>) body.get("studentNames");
+
+        return sectionService.addMultipleStudentsToSection(teacherName, courseName, date, timeFrom, timeTo, studentNames);
+    }
+
+
+    @PostMapping("/markAllPresent")
+    public ResponseEntity<String> markAllPresent(@RequestBody Map<String, Object> payload) {
+        try {
+            String teacherName = (String) payload.get("teacherName");
+            String courseName = (String) payload.get("courseName");
+            LocalDate date = LocalDate.parse((String) payload.get("date"));
+            LocalTime timeFrom = LocalTime.parse((String) payload.get("timeFrom"));
+            LocalTime timeTo = LocalTime.parse((String) payload.get("timeTo"));
+
+            return sectionService.markAllPresent(teacherName, courseName, date, timeFrom, timeTo);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body("Invalid request body: " + e.getMessage());
+        }
+    }
+
+
 }
