@@ -25,4 +25,6 @@ public class Attendance {
     private Student student;
 
     private boolean present;
+
+
 }

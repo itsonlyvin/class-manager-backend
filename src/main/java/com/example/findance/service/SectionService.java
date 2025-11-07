@@ -8,22 +8,50 @@ import java.util.List;
 
 public interface SectionService {
 
-    // 🔹 Create new Section
+
+
+
+
+
+
     ResponseEntity<String> createSection(String teacherName,
                                          String courseName,
                                          LocalDate date,
                                          LocalTime timeFrom,
                                          LocalTime timeTo,
-                                         List<String> studentNames);
+                                         List<String> studentNames,
+                                         boolean repeatWeekly,
+                                         Integer repeatCount,
+                                         String adminRemark);
 
-    // 🔹 Mark attendance for a student
+
+
+
+    ResponseEntity<String> updateSection(String oldTeacherName,
+                                         String oldCourseName,
+                                         LocalDate oldDate,
+                                         LocalTime oldTimeFrom,
+                                         LocalTime oldTimeTo,
+                                         String newTeacherName,
+                                         String newCourseName,
+                                         LocalDate newDate,
+                                         LocalTime newTimeFrom,
+                                         LocalTime newTimeTo,
+                                         List<String> oldStudentNames,
+                                         List<String> newStudentNames,
+                                         Boolean repeatWeekly,
+                                         Integer repeatCount,
+                                         String adminRemark);
+
+    // ---------- Mark Attendance ----------
     ResponseEntity<String> markAttendance(String teacherName,
                                           String courseName,
                                           LocalDate date,
                                           LocalTime timeFrom,
                                           LocalTime timeTo,
                                           String studentName,
-                                          boolean present);
+                                          boolean present
+                                         );
 
     // 🔹 Get all sections
     ResponseEntity<Object> getAllSections();

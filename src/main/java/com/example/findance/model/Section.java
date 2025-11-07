@@ -19,5 +19,10 @@ public class Section {
     @EmbeddedId
     private SectionKey id;
 
+    private boolean repeatWeekly;
+
+    private Integer repeatCount;
+
+    private String adminRemark;
 
 }

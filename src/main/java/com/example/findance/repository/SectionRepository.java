@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public interface SectionRepository extends JpaRepository<Section, SectionKey> {
     Optional<Section> findById(SectionKey id);
@@ -16,4 +17,7 @@ public interface SectionRepository extends JpaRepository<Section, SectionKey> {
 
     @Query("SELECT s FROM Section s WHERE LOWER(s.id.courseName) = LOWER(:courseName)")
     List<Section> findByCourseNameIgnoreCase(String courseName);
+
+
+
 }
