@@ -1,5 +1,6 @@
 package com.example.findance.controller;
 
+import com.example.findance.model.SectionKey;
 import com.example.findance.service.SectionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -68,101 +69,12 @@ public class SectionController {
             LocalTime timeTo = LocalTime.parse(timeToStr);
 
             return sectionService.createSection(
-                                            teacherName,
-                                            courseName,
-                                            date,
-                                            timeFrom,
-                                            timeTo,
-                                            students,
-                                            repeatWeekly,
-                    repeatCount,
-                    adminRemark
-                                    );
-
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body("Invalid request body: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Update section.
-     * Example body:
-     * {
-     *   "oldTeacherName": "John",
-     *   "oldCourseName": "Maths",
-     *   "oldDate": "2025-10-28",
-     *   "oldTimeFrom": "09:00",
-     *   "oldTimeTo": "11:00",
-     *   "newTeacherName": "John",
-     *   "newCourseName": "Maths Advanced",
-     *   "newDate": "2025-11-04",
-     *   "newTimeFrom": "10:00",
-     *   "newTimeTo": "12:00",
-     *   "oldStudents": ["rahul", "arjun"],
-     *   "newStudents": ["rahul", "arjun", "vishnu"],
-     *   "repeatWeekly": true,
-     *   "repeatCount": 4,
-     *   "adminRemark": "This is morning class"
-     * }
-     */
-    @PutMapping("/update")
-    public ResponseEntity<String> updateSection(@RequestBody Map<String, Object> body) {
-        try {
-            // Old section info
-            String oldTeacherName = (String) body.get("oldTeacherName");
-            String oldCourseName = (String) body.get("oldCourseName");
-            LocalDate oldDate = LocalDate.parse((String) body.get("oldDate"));
-            LocalTime oldTimeFrom = LocalTime.parse((String) body.get("oldTimeFrom"));
-            LocalTime oldTimeTo = LocalTime.parse((String) body.get("oldTimeTo"));
-
-            // New section info
-            String newTeacherName = (String) body.get("newTeacherName");
-            String newCourseName = (String) body.get("newCourseName");
-            String newDateStr = (String) body.get("newDate");
-            String newTimeFromStr = (String) body.get("newTimeFrom");
-            String newTimeToStr = (String) body.get("newTimeTo");
-
-            List<String> oldStudents = (List<String>) body.get("oldStudents");
-            List<String> newStudents = (List<String>) body.get("newStudents");
-
-            // Optional flags
-            Boolean repeatWeekly = body.containsKey("repeatWeekly")
-                    ? (Boolean) body.get("repeatWeekly")
-                    : false;
-
-            Integer repeatCount = body.containsKey("repeatCount")
-                    ? (Integer) body.get("repeatCount")
-                    : null;
-
-            String adminRemark = body.containsKey("adminRemark")
-                    ? (String) body.get("adminRemark")
-                    : null;
-
-            // Parse new date/time only if provided
-            LocalDate newDate = (newDateStr != null && !newDateStr.isEmpty())
-                    ? LocalDate.parse(newDateStr)
-                    : null;
-            LocalTime newTimeFrom = (newTimeFromStr != null && !newTimeFromStr.isEmpty())
-                    ? LocalTime.parse(newTimeFromStr)
-                    : null;
-            LocalTime newTimeTo = (newTimeToStr != null && !newTimeToStr.isEmpty())
-                    ? LocalTime.parse(newTimeToStr)
-                    : null;
-
-            return sectionService.updateSection(
-                    oldTeacherName,
-                    oldCourseName,
-                    oldDate,
-                    oldTimeFrom,
-                    oldTimeTo,
-                    newTeacherName,
-                    newCourseName,
-                    newDate,
-                    newTimeFrom,
-                    newTimeTo,
-                    oldStudents,
-                    newStudents,
+                    teacherName,
+                    courseName,
+                    date,
+                    timeFrom,
+                    timeTo,
+                    students,
                     repeatWeekly,
                     repeatCount,
                     adminRemark
@@ -171,6 +83,66 @@ public class SectionController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body("Invalid request body: " + e.getMessage());
+        }
+    }
+
+    // ✅ UPDATE SECTION (admin remark, repeat info, students)
+    @PutMapping("/update")
+    public ResponseEntity<String> updateSection(@RequestBody Map<String, Object> req) {
+        try {
+            String teacherName = (String) req.get("teacherName");
+            String courseName = (String) req.get("courseName");
+            LocalDate date = LocalDate.parse((String) req.get("date"));
+            LocalTime timeFrom = LocalTime.parse((String) req.get("timeFrom"));
+            LocalTime timeTo = LocalTime.parse((String) req.get("timeTo"));
+
+            Boolean repeatWeekly = req.get("repeatWeekly") != null ? (Boolean) req.get("repeatWeekly") : null;
+            Integer repeatCount = req.get("repeatCount") != null ? (Integer) req.get("repeatCount") : null;
+            String adminRemark = req.get("adminRemark") != null ? (String) req.get("adminRemark") : null;
+
+            @SuppressWarnings("unchecked")
+            List<String> oldStudents = (List<String>) req.getOrDefault("oldStudents", List.of());
+            @SuppressWarnings("unchecked")
+            List<String> newStudents = (List<String>) req.getOrDefault("newStudents", List.of());
+
+            return sectionService.updateSection(
+                    teacherName, courseName, date, timeFrom, timeTo,
+                    repeatWeekly, repeatCount, adminRemark,
+                    oldStudents, newStudents
+            );
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.badRequest().body("Invalid request body: " + e.getMessage());
+        }
+    }
+
+    // ✅ CHANGE SECTION KEY (if time/teacher/course/date changes)
+    @PutMapping("/changeKey")
+    public ResponseEntity<String> changeSectionKey(@RequestBody Map<String, Object> req) {
+        try {
+            Map<String, Object> old = (Map<String, Object>) req.get("oldKey");
+            Map<String, Object> neo = (Map<String, Object>) req.get("newKey");
+
+            SectionKey oldKey = new SectionKey(
+                    ((String) old.get("teacherName")).toLowerCase(),
+                    ((String) old.get("courseName")).toLowerCase(),
+                    LocalDate.parse((String) old.get("date")),
+                    LocalTime.parse((String) old.get("timeFrom")),
+                    LocalTime.parse((String) old.get("timeTo"))
+            );
+
+            SectionKey newKey = new SectionKey(
+                    ((String) neo.get("teacherName")).toLowerCase(),
+                    ((String) neo.get("courseName")).toLowerCase(),
+                    LocalDate.parse((String) neo.get("date")),
+                    LocalTime.parse((String) neo.get("timeFrom")),
+                    LocalTime.parse((String) neo.get("timeTo"))
+            );
+
+            return sectionService.changeSectionKey(oldKey, newKey);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.badRequest().body("Invalid request body: " + e.getMessage());
         }
     }
 

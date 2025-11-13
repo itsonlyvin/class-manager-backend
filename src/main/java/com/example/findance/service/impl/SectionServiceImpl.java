@@ -45,15 +45,16 @@ public class SectionServiceImpl implements SectionService {
                                                 Integer repeatCount,
                                                 String adminRemark) {
         try {
+            // 🧠 Basic validation
             if (teacherName == null || courseName == null || date == null || timeFrom == null || timeTo == null) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body("Teacher, course, date and time are required.");
+                        .body("Teacher, course, date, and time are required.");
             }
 
             String t = teacherName.toLowerCase(Locale.ROOT).trim();
             String c = courseName.toLowerCase(Locale.ROOT).trim();
 
-            // Validate teacher & course
+            // 🧾 Validate teacher & course existence
             if (teacherRepository.findById(t).isEmpty()) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body("Invalid teacher: " + teacherName);
@@ -69,37 +70,36 @@ public class SectionServiceImpl implements SectionService {
                         .body("Section already exists for " + teacherName + " - " + courseName + " on " + date);
             }
 
-            // 🧱 Create the main section
+            // 🧱 Create main section
             Section section = new Section();
             section.setId(key);
-            section.setRepeatWeekly(repeatWeekly); // only marks for scheduler
+            section.setRepeatWeekly(repeatWeekly);
+            section.setRepeatCount(repeatCount); // store repeat count
             section.setAdminRemark(adminRemark != null ? adminRemark.trim() : "");
             sectionRepository.save(section);
 
-            // 🧑‍🎓 Add students for main section
+            // 🧑‍🎓 Add students for this section
             if (studentNames != null && !studentNames.isEmpty()) {
                 for (String sNameRaw : studentNames) {
                     if (sNameRaw == null) continue;
                     String sName = sNameRaw.toLowerCase(Locale.ROOT).trim();
-                    var studentOpt = studentRepository.findById(sName);
-                    if (studentOpt.isEmpty()) continue;
 
-                    Student student = studentOpt.get();
-                    if (attendanceRepository.findBySectionKeyAndStudent(key, student).isEmpty()) {
-                        Attendance att = new Attendance();
-                        att.setSectionKey(key);
-                        att.setStudent(student);
-                        att.setPresent(false);
-                        attendanceRepository.save(att);
-                    }
+                    studentRepository.findById(sName).ifPresent(student -> {
+                        if (attendanceRepository.findBySectionKeyAndStudent(key, student).isEmpty()) {
+                            Attendance att = new Attendance();
+                            att.setSectionKey(key);
+                            att.setStudent(student);
+                            att.setPresent(false);
+                            attendanceRepository.save(att);
+                        }
+                    });
                 }
             }
 
-            // 🗓️ Handle repeatCount for current month only (independent of repeatWeekly)
-            if (repeatCount != null && repeatCount > 0) {
+            // 🔁 Create repeated sections if repeatCount > 1
+            if (repeatCount != null && repeatCount > 1) {
                 YearMonth month = YearMonth.from(date);
                 LocalDate endOfMonth = month.atEndOfMonth();
-
                 LocalDate nextDate = date.plusWeeks(1);
                 int created = 0;
 
@@ -111,6 +111,7 @@ public class SectionServiceImpl implements SectionService {
                         Section repeatSection = new Section();
                         repeatSection.setId(repeatKey);
                         repeatSection.setRepeatWeekly(repeatWeekly);
+                        repeatSection.setRepeatCount(repeatCount);
                         repeatSection.setAdminRemark(adminRemark != null ? adminRemark.trim() : "");
                         sectionRepository.save(repeatSection);
 
@@ -119,17 +120,16 @@ public class SectionServiceImpl implements SectionService {
                             for (String sNameRaw : studentNames) {
                                 if (sNameRaw == null) continue;
                                 String sName = sNameRaw.toLowerCase(Locale.ROOT).trim();
-                                var studentOpt = studentRepository.findById(sName);
-                                if (studentOpt.isEmpty()) continue;
 
-                                Student student = studentOpt.get();
-                                if (attendanceRepository.findBySectionKeyAndStudent(repeatKey, student).isEmpty()) {
-                                    Attendance att = new Attendance();
-                                    att.setSectionKey(repeatKey);
-                                    att.setStudent(student);
-                                    att.setPresent(false);
-                                    attendanceRepository.save(att);
-                                }
+                                studentRepository.findById(sName).ifPresent(student -> {
+                                    if (attendanceRepository.findBySectionKeyAndStudent(repeatKey, student).isEmpty()) {
+                                        Attendance att = new Attendance();
+                                        att.setSectionKey(repeatKey);
+                                        att.setStudent(student);
+                                        att.setPresent(false);
+                                        attendanceRepository.save(att);
+                                    }
+                                });
                             }
                         }
                     }
@@ -138,19 +138,18 @@ public class SectionServiceImpl implements SectionService {
                     created++;
                 }
 
-                System.out.println("✅ Created " + created + " repeat sections for current month (" +
+                System.out.println("Created " + created + " repeated sections for current month (" +
                         month.getMonth() + ") for " + teacherName + " - " + courseName);
             } else {
                 System.out.println("⏹ No repeats created (repeatCount=" + repeatCount + ")");
             }
 
             return ResponseEntity.status(HttpStatus.CREATED)
-                    .body("Section created successfully with adminRemark: " + adminRemark +
-                            " (repeatWeekly=" + repeatWeekly + ", repeatCount=" + repeatCount + ")");
+                    .body("Section created successfully with repeatCount=" + repeatCount);
 
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Error creating section: " + e.getMessage());
+                    .body("❌ Error creating section: " + e.getMessage());
         }
     }
 
@@ -158,78 +157,54 @@ public class SectionServiceImpl implements SectionService {
 
 
 
+
+    /**
+     * Safe update — updates section metadata and synchronizes student list across future repeats.
+     */
     @Transactional
     @Override
-    public ResponseEntity<String> updateSection(String oldTeacherName,
-                                                String oldCourseName,
-                                                LocalDate oldDate,
-                                                LocalTime oldTimeFrom,
-                                                LocalTime oldTimeTo,
-                                                String newTeacherName,
-                                                String newCourseName,
-                                                LocalDate newDate,
-                                                LocalTime newTimeFrom,
-                                                LocalTime newTimeTo,
-                                                List<String> oldStudentNames,
-                                                List<String> newStudentNames,
+    public ResponseEntity<String> updateSection(String teacherName,
+                                                String courseName,
+                                                LocalDate date,
+                                                LocalTime timeFrom,
+                                                LocalTime timeTo,
                                                 Boolean repeatWeekly,
                                                 Integer repeatCount,
-                                                String adminRemark) {
+                                                String adminRemark,
+                                                List<String> oldStudentNames,
+                                                List<String> newStudentNames) {
         try {
-            if (oldTeacherName == null || oldCourseName == null || oldDate == null ||
-                    oldTimeFrom == null || oldTimeTo == null) {
+            if (teacherName == null || courseName == null || date == null ||
+                    timeFrom == null || timeTo == null) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body("Old section details are required.");
+                        .body("Teacher, course, date, and time are required.");
             }
 
             // Normalize
-            String oldT = oldTeacherName.toLowerCase(Locale.ROOT).trim();
-            String oldC = oldCourseName.toLowerCase(Locale.ROOT).trim();
-            String newT = (newTeacherName != null ? newTeacherName.toLowerCase(Locale.ROOT).trim() : oldT);
-            String newC = (newCourseName != null ? newCourseName.toLowerCase(Locale.ROOT).trim() : oldC);
-            LocalDate newD = (newDate != null ? newDate : oldDate);
-            LocalTime newFrom = (newTimeFrom != null ? newTimeFrom : oldTimeFrom);
-            LocalTime newTo = (newTimeTo != null ? newTimeTo : oldTimeTo);
+            String t = teacherName.toLowerCase(Locale.ROOT).trim();
+            String c = courseName.toLowerCase(Locale.ROOT).trim();
 
-            SectionKey oldKey = new SectionKey(oldT, oldC, oldDate, oldTimeFrom, oldTimeTo);
-            Optional<Section> existingOpt = sectionRepository.findById(oldKey);
-            if (existingOpt.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Section not found for update.");
-            }
+            // Validate teacher & course
+            if (!teacherRepository.existsById(t))
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid teacher name: " + teacherName);
+            if (!coursesRepository.existsById(c))
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid course name: " + courseName);
 
-            // Validate teacher/course
-            if (!teacherRepository.existsById(newT)) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body("Invalid new teacher: " + newTeacherName);
-            }
-            if (!coursesRepository.existsById(newC)) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body("Invalid new course: " + newCourseName);
-            }
+            // Find the section
+            SectionKey key = new SectionKey(t, c, date, timeFrom, timeTo);
+            Optional<Section> opt = sectionRepository.findById(key);
+            if (opt.isEmpty())
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Section not found.");
 
-            SectionKey newKey = new SectionKey(newT, newC, newD, newFrom, newTo);
-            Section updatedSection = existingOpt.get();
+            Section section = opt.get();
 
-            // Migrate attendance if key changes
-            if (!newKey.equals(oldKey)) {
-                List<Attendance> oldAttendanceList = attendanceRepository.findBySectionKey(oldKey);
-                sectionRepository.deleteById(oldKey);
-                updatedSection.setId(newKey);
-                sectionRepository.save(updatedSection);
+            // 🧾 Update metadata
+            if (repeatWeekly != null) section.setRepeatWeekly(repeatWeekly);
+            if (repeatCount != null) section.setRepeatCount(repeatCount);
+            if (adminRemark != null) section.setAdminRemark(adminRemark.trim());
+            sectionRepository.save(section);
 
-                for (Attendance att : oldAttendanceList) {
-                    att.setSectionKey(newKey);
-                    attendanceRepository.save(att);
-                }
-            }
-
-            // Update metadata
-            if (repeatWeekly != null) updatedSection.setRepeatWeekly(repeatWeekly);
-            if (adminRemark != null && !adminRemark.trim().isEmpty())
-                updatedSection.setAdminRemark(adminRemark.trim());
-            sectionRepository.save(updatedSection);
-
-            // Normalize student lists
+            // 🧑‍🎓 Handle student changes
             Set<String> oldSet = oldStudentNames != null
                     ? oldStudentNames.stream().filter(Objects::nonNull)
                     .map(s -> s.toLowerCase(Locale.ROOT).trim())
@@ -242,99 +217,128 @@ public class SectionServiceImpl implements SectionService {
                     .collect(Collectors.toSet())
                     : new HashSet<>();
 
+            // Determine added & removed students
             Set<String> toRemove = new HashSet<>(oldSet);
             toRemove.removeAll(newSet);
-
             Set<String> toAdd = new HashSet<>(newSet);
             toAdd.removeAll(oldSet);
 
-            // Remove old students from current section
+            // --- Apply student updates to current section ---
             if (!toRemove.isEmpty()) {
-                attendanceRepository.deleteBySectionKeyAndStudentNames(newKey, toRemove);
+                attendanceRepository.deleteBySectionKeyAndStudentNames(key, toRemove);
             }
 
-            // Add new students to current section
-            List<String> notFound = new ArrayList<>();
             for (String sName : toAdd) {
-                var studentOpt = studentRepository.findById(sName);
-                if (studentOpt.isEmpty()) {
-                    notFound.add(sName);
-                    continue;
-                }
-                Student student = studentOpt.get();
-                if (attendanceRepository.findBySectionKeyAndStudent(newKey, student).isPresent())
-                    continue;
-
-                Attendance att = new Attendance();
-                att.setSectionKey(newKey);
-                att.setStudent(student);
-                att.setPresent(false);
-                attendanceRepository.save(att);
+                studentRepository.findById(sName).ifPresent(student -> {
+                    if (attendanceRepository.findBySectionKeyAndStudent(key, student).isEmpty()) {
+                        Attendance att = new Attendance();
+                        att.setSectionKey(key);
+                        att.setStudent(student);
+                        att.setPresent(false);
+                        attendanceRepository.save(att);
+                    }
+                });
             }
 
-            // ✅ Only update FUTURE sections for the same month
-            YearMonth currentMonth = YearMonth.from(newD);
-            LocalDate endOfMonth = currentMonth.atEndOfMonth();
+            // 🔁 Propagate updates to all future repeats this month
+            YearMonth ym = YearMonth.from(date);
+            LocalDate endOfMonth = ym.atEndOfMonth();
 
             List<Section> futureSections = sectionRepository.findAll().stream()
-                    .filter(sec -> sec.getId().getTeacherName().equalsIgnoreCase(newT))
-                    .filter(sec -> sec.getId().getCourseName().equalsIgnoreCase(newC))
-                    .filter(sec -> !sec.getId().getDate().isBefore(newD)) // >= this section date
+                    .filter(sec -> sec.getId().getTeacherName().equalsIgnoreCase(t))
+                    .filter(sec -> sec.getId().getCourseName().equalsIgnoreCase(c))
+                    .filter(sec -> !sec.getId().getDate().isBefore(date))
                     .filter(sec -> !sec.getId().getDate().isAfter(endOfMonth))
-                    .filter(sec -> !sec.getId().equals(newKey)) // skip current
+                    .filter(sec -> !sec.getId().equals(key))
                     .toList();
 
-            int repeatUpdated = 0;
-
+            int updatedRepeats = 0;
             for (Section sec : futureSections) {
-                SectionKey key = sec.getId();
-
-                // update meta info
-                sec.setRepeatWeekly(updatedSection.isRepeatWeekly());
-                sec.setAdminRemark(updatedSection.getAdminRemark());
-                sec.getId().setTimeFrom(newFrom);
-                sec.getId().setTimeTo(newTo);
+                // Update metadata
+                sec.setRepeatWeekly(section.isRepeatWeekly());
+                sec.setRepeatCount(section.getRepeatCount());
+                sec.setAdminRemark(section.getAdminRemark());
                 sectionRepository.save(sec);
 
-                // attendance updates
-                Set<String> existingStudents = attendanceRepository.findBySectionKey(key)
-                        .stream().map(a -> a.getStudent().getStudentName().toLowerCase()).collect(Collectors.toSet());
+                // 🧩 Sync student changes
+                if (!toRemove.isEmpty()) {
+                    attendanceRepository.deleteBySectionKeyAndStudentNames(sec.getId(), toRemove);
+                }
 
-                // Add new students
                 for (String sName : toAdd) {
-                    if (!existingStudents.contains(sName)) {
-                        var studentOpt = studentRepository.findById(sName);
-                        if (studentOpt.isPresent()) {
+                    studentRepository.findById(sName).ifPresent(student -> {
+                        if (attendanceRepository.findBySectionKeyAndStudent(sec.getId(), student).isEmpty()) {
                             Attendance att = new Attendance();
-                            att.setSectionKey(key);
-                            att.setStudent(studentOpt.get());
+                            att.setSectionKey(sec.getId());
+                            att.setStudent(student);
                             att.setPresent(false);
                             attendanceRepository.save(att);
                         }
-                    }
+                    });
                 }
 
-                // Remove students if necessary
-                List<String> toRemoveFuture = existingStudents.stream()
-                        .filter(s -> !newSet.contains(s))
-                        .collect(Collectors.toList());
-
-                if (!toRemoveFuture.isEmpty()) {
-                    attendanceRepository.deleteBySectionKeyAndStudentNames(key, new HashSet<>(toRemoveFuture));
-                }
-
-                repeatUpdated++;
+                updatedRepeats++;
             }
 
-            System.out.println("✅ Updated " + repeatUpdated + " future sections for " + newT + " - " + newC);
-
-            return ResponseEntity.status(HttpStatus.OK)
-                    .body("Section updated successfully. Updated " + repeatUpdated +
-                            " future repeats (adminRemark=" + updatedSection.getAdminRemark() + ").");
+            return ResponseEntity.ok("Section updated successfully. " +
+                    "Updated " + updatedRepeats + " future repeats (including student sync). " +
+                    "(Admin Remark: " + section.getAdminRemark() + ")");
 
         } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Error updating section: " + e.getMessage());
+                    .body("❌ Error updating section: " + e.getMessage());
+        }
+    }
+
+
+    /**
+     * Optional: use a separate method if you really must change the composite key
+     * (teacher/course/date/time).
+     */
+    @Transactional
+    @Override
+    public ResponseEntity<String> changeSectionKey(SectionKey oldKey, SectionKey newKey) {
+        try {
+            Optional<Section> oldOpt = sectionRepository.findById(oldKey);
+            if (oldOpt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Old section not found.");
+            }
+
+            if (sectionRepository.existsById(newKey)) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body("A section with this key already exists.");
+            }
+
+            Section oldSection = oldOpt.get();
+            List<Attendance> oldAtt = attendanceRepository.findBySectionKey(oldKey);
+
+            // Create new section
+            Section newSection = new Section();
+            newSection.setId(newKey);
+            newSection.setRepeatWeekly(oldSection.isRepeatWeekly());
+            newSection.setRepeatCount(oldSection.getRepeatCount());
+            newSection.setAdminRemark(oldSection.getAdminRemark());
+            sectionRepository.saveAndFlush(newSection);
+
+            // Copy attendance
+            for (Attendance a : oldAtt) {
+                Attendance copy = new Attendance();
+                copy.setSectionKey(newKey);
+                copy.setStudent(a.getStudent());
+                copy.setPresent(a.isPresent());
+                attendanceRepository.save(copy);
+            }
+
+            // Delete old safely
+            sectionRepository.deleteById(oldKey);
+
+            return ResponseEntity.ok("Section key changed successfully. Attendance preserved.");
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("❌ Error changing section key: " + e.getMessage());
         }
     }
 
@@ -351,7 +355,7 @@ public class SectionServiceImpl implements SectionService {
         repeatSection.setAdminRemark(originalSection.getAdminRemark());
         sectionRepository.save(repeatSection);
 
-        // ✅ Copy students
+        // Copy students
         if (studentNames != null && !studentNames.isEmpty()) {
             for (String sNameRaw : studentNames) {
                 if (sNameRaw == null) continue;
@@ -438,12 +442,14 @@ public class SectionServiceImpl implements SectionService {
                 SectionKey k = section.getId();
                 Map<String, Object> m = new HashMap<>();
 
+                // 📋 Basic details
                 m.put("teacherName", k.getTeacherName());
                 m.put("courseName", k.getCourseName());
                 m.put("date", k.getDate());
                 m.put("timeFrom", k.getTimeFrom());
                 m.put("timeTo", k.getTimeTo());
                 m.put("repeatWeekly", section.isRepeatWeekly());
+                m.put("repeatCount", section.getRepeatCount()); // send actual saved repeatCount
                 m.put("adminRemark", section.getAdminRemark() != null ? section.getAdminRemark() : "");
 
                 // 📅 Calculate how many times this teacher-course combination repeats this month
@@ -451,13 +457,14 @@ public class SectionServiceImpl implements SectionService {
                 LocalDate startOfMonth = targetMonth.atDay(1);
                 LocalDate endOfMonth = targetMonth.atEndOfMonth();
 
-                long repeatCount = sections.stream()
+                long repeatCountInMonth = sections.stream()
                         .filter(s -> s.getId().getTeacherName().equalsIgnoreCase(k.getTeacherName()))
                         .filter(s -> s.getId().getCourseName().equalsIgnoreCase(k.getCourseName()))
-                        .filter(s -> !s.getId().getDate().isBefore(startOfMonth) && !s.getId().getDate().isAfter(endOfMonth))
+                        .filter(s -> !s.getId().getDate().isBefore(startOfMonth)
+                                && !s.getId().getDate().isAfter(endOfMonth))
                         .count();
 
-                m.put("repeatCountInMonth", repeatCount);
+                m.put("repeatCountInMonth", repeatCountInMonth);
 
                 // 🧾 Attendance details
                 List<Attendance> attends = attendanceRepository.findBySectionKey(k);
@@ -465,13 +472,12 @@ public class SectionServiceImpl implements SectionService {
                     Map<String, Object> am = new HashMap<>();
                     am.put("studentName", a.getStudent().getStudentName());
                     am.put("present", a.isPresent());
-                  //  am.put("adminRemark", a.getAdminRemark() != null ? a.getAdminRemark() : "");
                     return am;
                 }).collect(Collectors.toList());
 
                 m.put("attendance", attendanceList);
 
-                // Include student list separately for easy quick view
+                // 👥 Student list
                 List<String> students = attends.stream()
                         .map(a -> a.getStudent().getStudentName())
                         .distinct()
@@ -488,6 +494,7 @@ public class SectionServiceImpl implements SectionService {
                     .body("Error fetching sections: " + e.getMessage());
         }
     }
+
 
     @Override
     public ResponseEntity<Object> getSection(String teacherName,
@@ -542,7 +549,7 @@ public class SectionServiceImpl implements SectionService {
                 Map<String, Object> map = new HashMap<>();
                 map.put("studentName", a.getStudent().getStudentName());
                 map.put("present", a.isPresent());
-              //  map.put("adminRemark", a.getAdminRemark() != null ? a.getAdminRemark() : "");
+                //  map.put("adminRemark", a.getAdminRemark() != null ? a.getAdminRemark() : "");
                 return map;
             }).collect(Collectors.toList());
 

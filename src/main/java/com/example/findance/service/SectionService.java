@@ -1,5 +1,7 @@
 package com.example.findance.service;
 
+import com.example.findance.model.SectionKey;
+import jakarta.transaction.Transactional;
 import org.springframework.http.ResponseEntity;
 
 import java.time.LocalDate;
@@ -27,21 +29,18 @@ public interface SectionService {
 
 
 
-    ResponseEntity<String> updateSection(String oldTeacherName,
-                                         String oldCourseName,
-                                         LocalDate oldDate,
-                                         LocalTime oldTimeFrom,
-                                         LocalTime oldTimeTo,
-                                         String newTeacherName,
-                                         String newCourseName,
-                                         LocalDate newDate,
-                                         LocalTime newTimeFrom,
-                                         LocalTime newTimeTo,
-                                         List<String> oldStudentNames,
-                                         List<String> newStudentNames,
+
+    @Transactional
+    ResponseEntity<String> updateSection(String teacherName,
+                                         String courseName,
+                                         LocalDate date,
+                                         LocalTime timeFrom,
+                                         LocalTime timeTo,
                                          Boolean repeatWeekly,
                                          Integer repeatCount,
-                                         String adminRemark);
+                                         String adminRemark,
+                                         List<String> oldStudentNames,
+                                         List<String> newStudentNames);
 
     // ---------- Mark Attendance ----------
     ResponseEntity<String> markAttendance(String teacherName,
@@ -51,7 +50,7 @@ public interface SectionService {
                                           LocalTime timeTo,
                                           String studentName,
                                           boolean present
-                                         );
+    );
 
     // 🔹 Get all sections
     ResponseEntity<Object> getAllSections();
@@ -123,4 +122,5 @@ public interface SectionService {
             LocalTime timeTo
     );
 
+    ResponseEntity<String> changeSectionKey(SectionKey oldKey, SectionKey newKey);
 }
